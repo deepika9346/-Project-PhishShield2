@@ -32,7 +32,7 @@ payment details, API keys, or other secrets. Add uncertainty when evidence is li
 """
 
 
-def generate_text(prompt: str) -> str:
+def generate_text(prompt: str, context: list[dict[str, str]] | None = None) -> str:
     load_dotenv()
     api_key = os.getenv("GEMINI_API_KEY")
 
@@ -46,11 +46,29 @@ def generate_text(prompt: str) -> str:
         base_url=GEMINI_BASE_URL,
     )
 
+    if context:
+        context_text = "\n\n".join(
+            f"Source: {item['source']}\n"
+            f"Section: {item['title']}\n"
+            f"Evidence:\n{item['text']}"
+            for item in context
+        )
+        user_content = (
+            f"Use the retrieved evidence below when it is relevant.\n\n"
+            f"{context_text}\n\n"
+            f"User request:\n{prompt}"
+        )
+    else:
+        user_content = (
+            "No relevant internal document evidence was retrieved.\n\n"
+            f"User request:\n{prompt}"
+        )
+
     response = client.chat.completions.create(
         model=os.getenv("GEMINI_MODEL", DEFAULT_MODEL),
         messages=[
             {"role": "system", "content": PHISHSHIELD_SYSTEM_PROMPT},
-            {"role": "user", "content": prompt},
+            {"role": "user", "content": user_content},
         ],
     )
 
@@ -60,11 +78,11 @@ def generate_text(prompt: str) -> str:
     return text
 
 
-def ai_reply(prompt: str) -> str:
+def ai_reply(prompt: str, context: list[dict[str, str]] | None = None) -> str:
     """Return a PhishShield analysis for a single user prompt."""
     if not prompt or not prompt.strip():
         raise ValueError("Prompt must not be empty.")
-    return generate_text(prompt.strip())
+    return generate_text(prompt.strip(), context=context)
 
 
 def main() -> None:

@@ -19,3 +19,5 @@ Thumbs.db
 # Logs and local data
 *.log
 .streamlit/
+phishshield.db
+*.db

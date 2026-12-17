@@ -1,4 +1,5 @@
 import re
+import sqlite3
 from pathlib import Path
 
 import db
@@ -72,6 +73,20 @@ def create_chat_session() -> int:
 def get_chat_messages(session_id: int) -> list[dict[str, str | int]]:
     """Load all persisted messages for a chat session."""
     return db.get_messages(session_id)
+
+
+def save_link_bookmark(
+    link_text: str,
+    note: str = "",
+) -> dict[str, bool | int | str]:
+    """Save copied link text without opening or fetching it."""
+    try:
+        bookmark_id = db.save_bookmark(link_text, note)
+    except ValueError as exc:
+        return {"saved": False, "error": str(exc)}
+    except sqlite3.Error as exc:
+        return {"saved": False, "error": f"Database error: {exc}"}
+    return {"saved": True, "bookmark_id": bookmark_id}
 
 
 def check_message(text: str, session_id: int | None = None) -> str:

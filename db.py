@@ -135,5 +135,31 @@ def get_messages(session_id: int) -> list[dict[str, str | int]]:
     return [dict(row) for row in rows]
 
 
+def save_bookmark(link_text: str, note: str = "") -> int:
+    if not isinstance(link_text, str) or not link_text.strip():
+        raise ValueError("Bookmark link text must not be empty.")
+    if len(link_text.strip()) > 2000:
+        raise ValueError("Bookmark link text must be 2,000 characters or fewer.")
+    if not isinstance(note, str):
+        raise ValueError("Bookmark note must be text.")
+
+    cleaned_link_text = link_text.strip()
+    cleaned_note = note.strip()
+    if len(cleaned_note) > 500:
+        raise ValueError("Bookmark note must be 500 characters or fewer.")
+
+    init_db()
+    with closing(get_connection()) as connection:
+        with connection:
+            cursor = connection.execute(
+                """
+                INSERT INTO saved_bookmarks (link_text, note, created_at)
+                VALUES (?, ?, ?)
+                """,
+                (cleaned_link_text, cleaned_note, _utc_timestamp()),
+            )
+            return int(cursor.lastrowid)
+
+
 if __name__ == "__main__":
     init_db()

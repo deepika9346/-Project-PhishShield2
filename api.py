@@ -3,9 +3,9 @@ import sqlite3
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
-from openai import APIError
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from ai import AIServiceError
 import backend
 
 
@@ -123,15 +123,14 @@ def health() -> dict[str, str]:
 def check(request: CheckRequest) -> CheckResponse:
     try:
         reply = backend.check_message(request.text, request.session_id)
+    except AIServiceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except backend.DatabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except sqlite3.Error as exc:
         raise HTTPException(
             status_code=503,
-            detail="Chat storage is unavailable.",
-        ) from exc
-    except (APIError, RuntimeError, ValueError) as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Unable to complete the check: {exc}",
+            detail="Chat storage is unavailable. Please try again later.",
         ) from exc
 
     try:
@@ -150,10 +149,12 @@ def create_bookmark(request: BookmarkCreateRequest) -> BookmarkCreateResponse:
         bookmark_id = backend.create_link_bookmark(request.link_text, request.note)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except backend.DatabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except sqlite3.Error as exc:
         raise HTTPException(
             status_code=503,
-            detail="Bookmark storage is unavailable.",
+            detail="Bookmark storage is unavailable. Please try again later.",
         ) from exc
     return BookmarkCreateResponse(saved=True, bookmark_id=bookmark_id)
 
@@ -162,9 +163,11 @@ def create_bookmark(request: BookmarkCreateRequest) -> BookmarkCreateResponse:
 def list_bookmarks() -> BookmarkListResponse:
     try:
         bookmarks = backend.get_saved_bookmarks()
+    except backend.DatabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except sqlite3.Error as exc:
         raise HTTPException(
             status_code=503,
-            detail="Bookmark storage is unavailable.",
+            detail="Bookmark storage is unavailable. Please try again later.",
         ) from exc
     return BookmarkListResponse(bookmarks=bookmarks)

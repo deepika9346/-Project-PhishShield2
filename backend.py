@@ -1,13 +1,52 @@
+import logging
 import re
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
+from typing import TypeVar
 
 import db
 from ai import ai_reply
 
 
+logger = logging.getLogger(__name__)
+T = TypeVar("T")
+
+
 MAX_MESSAGE_LENGTH = 4000
 DOCUMENTS_DIR = Path(__file__).resolve().parent / "documents"
+
+
+class DatabaseError(RuntimeError):
+    """Base class for safe, user-facing database errors."""
+
+
+class DatabaseBusyError(DatabaseError):
+    pass
+
+
+class DatabaseUnavailableError(DatabaseError):
+    pass
+
+
+def _database_call(operation: Callable[[], T]) -> T:
+    try:
+        return operation()
+    except sqlite3.OperationalError as exc:
+        if "locked" in str(exc).lower() or "busy" in str(exc).lower():
+            logger.warning("SQLite database is busy.")
+            raise DatabaseBusyError(
+                "Database is busy. Please retry in a moment."
+            ) from None
+        logger.error("SQLite database operation failed.")
+        raise DatabaseUnavailableError(
+            "Database is unavailable. Please try again later."
+        ) from None
+    except sqlite3.Error:
+        logger.error("SQLite database operation failed.")
+        raise DatabaseUnavailableError(
+            "Database is unavailable. Please try again later."
+        ) from None
 
 
 def split_document_chunks(path: Path) -> list[dict[str, str]]:
@@ -67,12 +106,12 @@ def keyword_search(query: str, limit: int = 3) -> list[dict[str, str]]:
 
 def create_chat_session() -> int:
     """Create and return a persistent chat session ID."""
-    return db.create_session()
+    return _database_call(db.create_session)
 
 
 def get_chat_messages(session_id: int) -> list[dict[str, str | int]]:
     """Load all persisted messages for a chat session."""
-    return db.get_messages(session_id)
+    return _database_call(lambda: db.get_messages(session_id))
 
 
 def save_link_bookmark(
@@ -84,19 +123,19 @@ def save_link_bookmark(
         bookmark_id = create_link_bookmark(link_text, note)
     except ValueError as exc:
         return {"saved": False, "error": str(exc)}
-    except sqlite3.Error as exc:
-        return {"saved": False, "error": f"Database error: {exc}"}
+    except DatabaseError as exc:
+        return {"saved": False, "error": str(exc)}
     return {"saved": True, "bookmark_id": bookmark_id}
 
 
 def create_link_bookmark(link_text: str, note: str = "") -> int:
     """Persist bookmark text and return its database ID."""
-    return db.save_bookmark(link_text, note)
+    return _database_call(lambda: db.save_bookmark(link_text, note))
 
 
 def get_saved_bookmarks() -> list[dict[str, str | int]]:
     """Return saved bookmarks without navigating to their links."""
-    return db.get_bookmarks()
+    return _database_call(db.get_bookmarks)
 
 
 def check_message(text: str, session_id: int | None = None) -> str:
@@ -120,9 +159,13 @@ def check_message(text: str, session_id: int | None = None) -> str:
     context = keyword_search(cleaned_text)
     reply = ai_reply(cleaned_text, context=context)
 
-    active_session_id = db.create_session() if session_id is None else session_id
-    db.save_messages(
-        active_session_id,
-        [("user", cleaned_text), ("assistant", reply)],
+    active_session_id = (
+        _database_call(db.create_session) if session_id is None else session_id
+    )
+    _database_call(
+        lambda: db.save_messages(
+            active_session_id,
+            [("user", cleaned_text), ("assistant", reply)],
+        )
     )
     return reply

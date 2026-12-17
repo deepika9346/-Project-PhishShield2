@@ -1,9 +1,50 @@
 import json
+import logging
 import os
 import sys
+from collections.abc import Callable
+from typing import TypeVar
 
 from dotenv import load_dotenv
-from openai import OpenAI
+from openai import (
+    APIConnectionError,
+    APIStatusError,
+    APITimeoutError,
+    OpenAI,
+    OpenAIError,
+)
+
+
+logger = logging.getLogger(__name__)
+T = TypeVar("T")
+
+
+class AIServiceError(RuntimeError):
+    """Base class for safe, user-facing Gemini service errors."""
+
+
+class MissingAPIKeyError(AIServiceError):
+    pass
+
+
+class InvalidAPIKeyError(AIServiceError):
+    pass
+
+
+class AIRequestBusyError(AIServiceError):
+    pass
+
+
+class AIRequestTimeoutError(AIServiceError):
+    pass
+
+
+class AIProviderError(AIServiceError):
+    pass
+
+
+class AIResponseError(AIServiceError):
+    pass
 
 
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -105,19 +146,67 @@ def _append_tool_results(
     return "\n\n".join([text for text in [response_text.strip(), *details] if text])
 
 
+def _translate_api_error(error: OpenAIError) -> AIServiceError:
+    if isinstance(error, APITimeoutError):
+        logger.warning("Gemini request timed out.")
+        return AIRequestTimeoutError(
+            "The Gemini request timed out. Please retry in a moment."
+        )
+    if isinstance(error, APIConnectionError):
+        logger.error("Gemini could not be reached.")
+        return AIProviderError(
+            "Could not reach Gemini. Check your connection and retry."
+        )
+    if isinstance(error, APIStatusError):
+        if error.status_code in {401, 403}:
+            logger.error("Gemini rejected the configured API key.")
+            return InvalidAPIKeyError(
+                "Gemini rejected the API key. Verify GEMINI_API_KEY in .env."
+            )
+        if error.status_code in {408, 504}:
+            logger.warning("Gemini request timed out.")
+            return AIRequestTimeoutError(
+                "The Gemini request timed out. Please retry in a moment."
+            )
+        if error.status_code in {429, 503}:
+            logger.warning("Gemini is busy or rate-limited.")
+            return AIRequestBusyError(
+                "Gemini is busy or rate-limited. Wait briefly, then retry."
+            )
+        logger.error("Gemini returned a service error (HTTP %s).", error.status_code)
+        return AIProviderError(
+            "Gemini returned a service error. Please retry shortly."
+        )
+
+    logger.error("Gemini request failed.")
+    return AIProviderError("Gemini request failed. Please retry shortly.")
+
+
+def _create_completion(operation: Callable[[], T]) -> T:
+    try:
+        return operation()
+    except OpenAIError as exc:
+        raise _translate_api_error(exc) from None
+
+
 def generate_text(prompt: str, context: list[dict[str, str]] | None = None) -> str:
     load_dotenv()
     api_key = os.getenv("GEMINI_API_KEY")
 
-    if not api_key or api_key == "your-gemini-api-key":
-        raise ValueError(
-            "GEMINI_API_KEY is missing. Copy .env.example to .env and add your Gemini API key."
+    if not api_key or not api_key.strip() or api_key.strip() == "your-gemini-api-key":
+        logger.error("Gemini API key is not configured.")
+        raise MissingAPIKeyError(
+            "Gemini API key is missing. Configure GEMINI_API_KEY in .env and restart."
         )
+    api_key = api_key.strip()
 
-    client = OpenAI(
-        api_key=api_key,
-        base_url=GEMINI_BASE_URL,
-    )
+    try:
+        client = OpenAI(
+            api_key=api_key,
+            base_url=GEMINI_BASE_URL,
+        )
+    except OpenAIError as exc:
+        raise _translate_api_error(exc) from None
 
     if context:
         context_text = "\n\n".join(
@@ -142,11 +231,13 @@ def generate_text(prompt: str, context: list[dict[str, str]] | None = None) -> s
         {"role": "system", "content": PHISHSHIELD_SYSTEM_PROMPT},
         {"role": "user", "content": user_content},
     ]
-    response = client.chat.completions.create(
-        model=model,
-        messages=messages,
-        tools=[BOOKMARK_TOOL],
-        tool_choice="auto",
+    response = _create_completion(
+        lambda: client.chat.completions.create(
+            model=model,
+            messages=messages,
+            tools=[BOOKMARK_TOOL],
+            tool_choice="auto",
+        )
     )
 
     assistant_message = response.choices[0].message
@@ -158,7 +249,7 @@ def generate_text(prompt: str, context: list[dict[str, str]] | None = None) -> s
     tool_results = []
     for tool_call in tool_calls:
         if not isinstance(tool_call.id, str) or not tool_call.id:
-            raise RuntimeError("Gemini returned a tool call without a valid ID.")
+            raise AIResponseError("Gemini returned an invalid tool response. Retry.")
 
         function_name = tool_call.function.name
         arguments_json = tool_call.function.arguments
@@ -193,9 +284,11 @@ def generate_text(prompt: str, context: list[dict[str, str]] | None = None) -> s
             }
         )
 
-    follow_up = client.chat.completions.create(
-        model=model,
-        messages=messages,
+    follow_up = _create_completion(
+        lambda: client.chat.completions.create(
+            model=model,
+            messages=messages,
+        )
     )
     final_text = follow_up.choices[0].message.content or ""
     return _append_tool_results(final_text, tool_results)
@@ -215,12 +308,12 @@ def main() -> None:
 
     try:
         print(ai_reply(prompt))
+    except AIServiceError as exc:
+        print(f"Gemini error: {exc}", file=sys.stderr)
+        raise SystemExit(1)
     except ValueError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)
         raise SystemExit(2)
-    except Exception as exc:
-        print(f"Gemini API request failed: {exc}", file=sys.stderr)
-        raise SystemExit(1)
 
 
 if __name__ == "__main__":

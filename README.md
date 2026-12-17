@@ -64,6 +64,31 @@ chat session.
 The screenshot uses fictional sample text and a mocked analysis; no API key or
 personal data is included.
 
+## Deploy to Streamlit Community Cloud
+
+Push the repository to GitHub, then create an app in
+[Streamlit Community Cloud](https://share.streamlit.io/). Select the repository
+and branch, set the main file to `app.py`, and choose Python 3.11 to match local
+development.
+
+In the app's **Advanced settings** or **Settings > Secrets**, add the Gemini key
+as a root-level TOML value:
+
+```toml
+GEMINI_API_KEY = "your-gemini-api-key"
+```
+
+Enter the real key only in Streamlit's secrets settings. Do not commit it or
+add a `.streamlit/secrets.toml` file to Git. Streamlit exposes root-level
+secrets as environment variables, which is how the app reads `GEMINI_API_KEY`.
+After deploying, use the public URL shown in the app's dashboard.
+
+To smoke-test the deployment, submit a fictional prize or account-verification
+message and confirm the app returns a safety report and matching local sources.
+To test invalid-key handling, temporarily replace the secret with an invalid
+value in Streamlit settings and retry; the app should show a safe error without
+revealing the value. Restore the valid key afterward.
+
 ## Run the API
 
 In another terminal, with the virtual environment active:

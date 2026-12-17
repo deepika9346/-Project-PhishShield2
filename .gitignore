@@ -16,8 +16,10 @@ venv/
 .DS_Store
 Thumbs.db
 
+# Streamlit local configuration and secrets
+.streamlit/
+
 # Logs and local data
 *.log
-.streamlit/
 phishshield.db
 *.db

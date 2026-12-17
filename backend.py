@@ -1,6 +1,7 @@
 import re
 from pathlib import Path
 
+import db
 from ai import ai_reply
 
 
@@ -63,9 +64,18 @@ def keyword_search(query: str, limit: int = 3) -> list[dict[str, str]]:
     return matches[:limit]
 
 
-def check_message(text: str, session_id: str | None = None) -> str:
-    """Validate suspicious text and delegate its analysis to the AI module."""
-    del session_id
+def create_chat_session() -> int:
+    """Create and return a persistent chat session ID."""
+    return db.create_session()
+
+
+def get_chat_messages(session_id: int) -> list[dict[str, str | int]]:
+    """Load all persisted messages for a chat session."""
+    return db.get_messages(session_id)
+
+
+def check_message(text: str, session_id: int | None = None) -> str:
+    """Validate, analyze, and persist a user message and its AI reply."""
 
     if not isinstance(text, str) or not text.strip():
         raise ValueError("Enter suspicious text to check.")
@@ -75,6 +85,19 @@ def check_message(text: str, session_id: str | None = None) -> str:
         raise ValueError(
             f"Suspicious text must be {MAX_MESSAGE_LENGTH:,} characters or fewer."
         )
+    if session_id is not None and (
+        isinstance(session_id, bool)
+        or not isinstance(session_id, int)
+        or session_id < 1
+    ):
+        raise ValueError("Session ID must be a positive integer.")
 
     context = keyword_search(cleaned_text)
-    return ai_reply(cleaned_text, context=context)
+    reply = ai_reply(cleaned_text, context=context)
+
+    active_session_id = db.create_session() if session_id is None else session_id
+    db.save_messages(
+        active_session_id,
+        [("user", cleaned_text), ("assistant", reply)],
+    )
+    return reply

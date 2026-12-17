@@ -1,10 +1,13 @@
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import ai
 import backend
+import db
 
 
 class BackendEvaluationTests(unittest.TestCase):
@@ -94,6 +97,28 @@ class BackendEvaluationTests(unittest.TestCase):
         self.assertIn(prompt, request["messages"][1]["content"])
         self.assertIn("Do not visit the URL", request["messages"][0]["content"])
         self.assertNotIn("tools", request)
+
+
+class ChatPersistenceTests(unittest.TestCase):
+    def test_user_message_and_ai_reply_survive_database_reopen(self):
+        prompt = "You won a prize. Pay a fee to claim it."
+        reply = "Risk: High. Do not pay or open the link."
+
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = Path(directory) / "history.sqlite3"
+            with patch.object(db, "DB_PATH", database_path):
+                session_id = backend.create_chat_session()
+                with patch.object(backend, "ai_reply", return_value=reply):
+                    result = backend.check_message(prompt, session_id)
+
+                self.assertEqual(result, reply)
+                self.assertEqual(
+                    [
+                        (message["role"], message["content"])
+                        for message in backend.get_chat_messages(session_id)
+                    ],
+                    [("user", prompt), ("assistant", reply)],
+                )
 
 
 if __name__ == "__main__":

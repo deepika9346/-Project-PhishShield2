@@ -89,6 +89,11 @@ To test invalid-key handling, temporarily replace the secret with an invalid
 value in Streamlit settings and retry; the app should show a safe error without
 revealing the value. Restore the valid key afterward.
 
+## Team demo
+
+Use the [10-minute demo and quiz guide](docs/DEMO.md) for a key-free walkthrough
+of the sample report, retrieval, bookmark tool, API, chat history, and deployment.
+
 ## Run the API
 
 In another terminal, with the virtual environment active:

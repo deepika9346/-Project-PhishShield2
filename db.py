@@ -161,5 +161,18 @@ def save_bookmark(link_text: str, note: str = "") -> int:
             return int(cursor.lastrowid)
 
 
+def get_bookmarks() -> list[dict[str, str | int]]:
+    init_db()
+    with closing(get_connection()) as connection:
+        rows = connection.execute(
+            """
+            SELECT id, link_text, note, created_at
+            FROM saved_bookmarks
+            ORDER BY id
+            """
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 if __name__ == "__main__":
     init_db()

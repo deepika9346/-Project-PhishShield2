@@ -35,6 +35,36 @@ class CheckResponse(BaseModel):
     tool_result: dict[str, bool | int | str] | None
 
 
+class BookmarkCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    link_text: str = Field(min_length=1, max_length=2000)
+    note: str = Field(default="", max_length=500)
+
+    @field_validator("link_text")
+    @classmethod
+    def link_text_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Bookmark link text must not be empty.")
+        return value
+
+
+class BookmarkCreateResponse(BaseModel):
+    saved: bool
+    bookmark_id: int
+
+
+class BookmarkRecord(BaseModel):
+    id: int
+    link_text: str
+    note: str
+    created_at: str
+
+
+class BookmarkListResponse(BaseModel):
+    bookmarks: list[BookmarkRecord]
+
+
 def _parse_analysis(reply: str) -> CheckResponse:
     risk_match = re.search(
         r"(?im)^[ \t]*risk(?:[ \t]+level)?[ \t]*:[ \t]*(Low|Medium|High)\b",
@@ -108,3 +138,33 @@ def check(request: CheckRequest) -> CheckResponse:
         return _parse_analysis(reply)
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post(
+    "/api/bookmarks",
+    response_model=BookmarkCreateResponse,
+    status_code=201,
+)
+def create_bookmark(request: BookmarkCreateRequest) -> BookmarkCreateResponse:
+    try:
+        bookmark_id = backend.create_link_bookmark(request.link_text, request.note)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except sqlite3.Error as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Bookmark storage is unavailable.",
+        ) from exc
+    return BookmarkCreateResponse(saved=True, bookmark_id=bookmark_id)
+
+
+@app.get("/api/bookmarks", response_model=BookmarkListResponse)
+def list_bookmarks() -> BookmarkListResponse:
+    try:
+        bookmarks = backend.get_saved_bookmarks()
+    except sqlite3.Error as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Bookmark storage is unavailable.",
+        ) from exc
+    return BookmarkListResponse(bookmarks=bookmarks)

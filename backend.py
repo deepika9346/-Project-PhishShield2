@@ -81,12 +81,22 @@ def save_link_bookmark(
 ) -> dict[str, bool | int | str]:
     """Save copied link text without opening or fetching it."""
     try:
-        bookmark_id = db.save_bookmark(link_text, note)
+        bookmark_id = create_link_bookmark(link_text, note)
     except ValueError as exc:
         return {"saved": False, "error": str(exc)}
     except sqlite3.Error as exc:
         return {"saved": False, "error": f"Database error: {exc}"}
     return {"saved": True, "bookmark_id": bookmark_id}
+
+
+def create_link_bookmark(link_text: str, note: str = "") -> int:
+    """Persist bookmark text and return its database ID."""
+    return db.save_bookmark(link_text, note)
+
+
+def get_saved_bookmarks() -> list[dict[str, str | int]]:
+    """Return saved bookmarks without navigating to their links."""
+    return db.get_bookmarks()
 
 
 def check_message(text: str, session_id: int | None = None) -> str:
